@@ -1,0 +1,356 @@
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: opentelemetry-demo
+
+build:
+  tagPolicy:
+    sha256: {}
+  local:
+    push: true
+    useBuildkit: true
+    concurrency: 4
+
+  hooks:
+    before:
+      # flagd-ui is a sidecar in the flagd pod. It uses default.image.* (not imageOverride),
+      # so we build it separately with a static tag matching dev/microk8s-values.yaml defaults.
+      - command: ["sh", "-c", "docker build -t localhost:32000/otel-demo:dev-flagd-ui -f src/flagd-ui/Dockerfile . && docker push localhost:32000/otel-demo:dev-flagd-ui"]
+        os: [linux, darwin]
+
+  artifacts:
+    # ── .NET services ──
+    - image: localhost:32000/otel-demo/accounting
+      context: .
+      docker:
+        dockerfile: src/accounting/Dockerfile
+
+    - image: localhost:32000/otel-demo/cart
+      context: .
+      docker:
+        dockerfile: src/cart/src/Dockerfile
+
+    # ── Go services ──
+    - image: localhost:32000/otel-demo/checkout
+      context: .
+      docker:
+        dockerfile: src/checkout/Dockerfile
+
+    - image: localhost:32000/otel-demo/product-catalog
+      context: .
+      docker:
+        dockerfile: src/product-catalog/Dockerfile
+
+    # ── Rust service ──
+    - image: localhost:32000/otel-demo/shipping
+      context: .
+      docker:
+        dockerfile: src/shipping/Dockerfile
+
+    # ── Java services (with build arg) ──
+    - image: localhost:32000/otel-demo/ad
+      context: .
+      docker:
+        dockerfile: src/ad/Dockerfile
+        buildArgs:
+          OTEL_JAVA_AGENT_VERSION: "2.23.0"
+
+    - image: localhost:32000/otel-demo/fraud-detection
+      context: .
+      docker:
+        dockerfile: src/fraud-detection/Dockerfile
+        buildArgs:
+          OTEL_JAVA_AGENT_VERSION: "2.23.0"
+
+    - image: localhost:32000/otel-demo/kafka
+      context: .
+      docker:
+        dockerfile: src/kafka/Dockerfile
+        buildArgs:
+          OTEL_JAVA_AGENT_VERSION: "2.23.0"
+
+    # ── C++ service ──
+    - image: localhost:32000/otel-demo/currency
+      context: .
+      docker:
+        dockerfile: src/currency/Dockerfile
+        buildArgs:
+          OPENTELEMETRY_CPP_VERSION: "1.24.0"
+
+    # ── Ruby service ──
+    - image: localhost:32000/otel-demo/email
+      context: .
+      docker:
+        dockerfile: src/email/Dockerfile
+
+    # ── Node.js services ──
+    - image: localhost:32000/otel-demo/frontend
+      context: .
+      docker:
+        dockerfile: src/frontend/Dockerfile
+
+    - image: localhost:32000/otel-demo/payment
+      context: .
+      docker:
+        dockerfile: src/payment/Dockerfile
+
+    # ── Python services ──
+    - image: localhost:32000/otel-demo/recommendation
+      context: .
+      docker:
+        dockerfile: src/recommendation/Dockerfile
+
+    - image: localhost:32000/otel-demo/product-reviews
+      context: .
+      docker:
+        dockerfile: src/product-reviews/Dockerfile
+
+    - image: localhost:32000/otel-demo/load-generator
+      context: .
+      docker:
+        dockerfile: src/load-generator/Dockerfile
+
+    - image: localhost:32000/otel-demo/llm
+      context: .
+      docker:
+        dockerfile: src/llm/Dockerfile
+
+    # ── PHP service ──
+    - image: localhost:32000/otel-demo/quote
+      context: .
+      docker:
+        dockerfile: src/quote/Dockerfile
+
+    # ── Envoy proxy ──
+    - image: localhost:32000/otel-demo/frontend-proxy
+      context: .
+      docker:
+        dockerfile: src/frontend-proxy/Dockerfile
+
+    # ── Nginx ──
+    - image: localhost:32000/otel-demo/image-provider
+      context: .
+      docker:
+        dockerfile: src/image-provider/Dockerfile
+
+deploy:
+  helm:
+    releases:
+      - name: otel-demo
+        chartPath: ../opentelemetry-helm-charts/charts/opentelemetry-demo
+        namespace: otel-demo
+        createNamespace: true
+        valuesFiles:
+          - dev/microk8s-values.yaml
+        setValueTemplates:
+          # ── Image overrides: map each Skaffold artifact to its Helm component ──
+          # Skaffold sanitizes image names: all non-alphanumeric chars become _
+          # localhost:32000/otel-demo/accounting -> localhost_32000_otel_demo_accounting
+
+          # accounting
+          components.accounting.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_accounting}}"
+          components.accounting.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_accounting}}"
+
+          # ad
+          components.ad.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_ad}}"
+          components.ad.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_ad}}"
+
+          # cart
+          components.cart.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_cart}}"
+          components.cart.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_cart}}"
+
+          # checkout
+          components.checkout.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_checkout}}"
+          components.checkout.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_checkout}}"
+
+          # currency
+          components.currency.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_currency}}"
+          components.currency.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_currency}}"
+
+          # email
+          components.email.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_email}}"
+          components.email.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_email}}"
+
+          # fraud-detection
+          components.fraud-detection.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_fraud_detection}}"
+          components.fraud-detection.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_fraud_detection}}"
+
+          # frontend
+          components.frontend.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_frontend}}"
+          components.frontend.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_frontend}}"
+
+          # frontend-proxy
+          components.frontend-proxy.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_frontend_proxy}}"
+          components.frontend-proxy.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_frontend_proxy}}"
+
+          # image-provider
+          components.image-provider.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_image_provider}}"
+          components.image-provider.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_image_provider}}"
+
+          # kafka
+          components.kafka.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_kafka}}"
+          components.kafka.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_kafka}}"
+
+          # llm
+          components.llm.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_llm}}"
+          components.llm.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_llm}}"
+
+          # load-generator
+          components.load-generator.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_load_generator}}"
+          components.load-generator.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_load_generator}}"
+
+          # payment
+          components.payment.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_payment}}"
+          components.payment.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_payment}}"
+
+          # product-catalog
+          components.product-catalog.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_product_catalog}}"
+          components.product-catalog.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_product_catalog}}"
+
+          # product-reviews
+          components.product-reviews.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_product_reviews}}"
+          components.product-reviews.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_product_reviews}}"
+
+          # quote
+          components.quote.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_quote}}"
+          components.quote.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_quote}}"
+
+          # recommendation
+          components.recommendation.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_recommendation}}"
+          components.recommendation.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_recommendation}}"
+
+          # shipping
+          components.shipping.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_shipping}}"
+          components.shipping.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_shipping}}"
+
+portForward:
+  - resourceType: service
+    resourceName: frontend-proxy
+    namespace: otel-demo
+    port: 8080
+    localPort: 8080
+
+profiles:
+  # Minimal profile: excludes Kafka-dependent services for lighter footprint
+  - name: minimal
+    build:
+      artifacts:
+        # Same as main but WITHOUT: accounting, fraud-detection, kafka
+        - image: localhost:32000/otel-demo/cart
+          context: .
+          docker:
+            dockerfile: src/cart/src/Dockerfile
+        - image: localhost:32000/otel-demo/checkout
+          context: .
+          docker:
+            dockerfile: src/checkout/Dockerfile
+        - image: localhost:32000/otel-demo/product-catalog
+          context: .
+          docker:
+            dockerfile: src/product-catalog/Dockerfile
+        - image: localhost:32000/otel-demo/shipping
+          context: .
+          docker:
+            dockerfile: src/shipping/Dockerfile
+        - image: localhost:32000/otel-demo/ad
+          context: .
+          docker:
+            dockerfile: src/ad/Dockerfile
+            buildArgs:
+              OTEL_JAVA_AGENT_VERSION: "2.23.0"
+        - image: localhost:32000/otel-demo/currency
+          context: .
+          docker:
+            dockerfile: src/currency/Dockerfile
+            buildArgs:
+              OPENTELEMETRY_CPP_VERSION: "1.24.0"
+        - image: localhost:32000/otel-demo/email
+          context: .
+          docker:
+            dockerfile: src/email/Dockerfile
+        - image: localhost:32000/otel-demo/frontend
+          context: .
+          docker:
+            dockerfile: src/frontend/Dockerfile
+        - image: localhost:32000/otel-demo/payment
+          context: .
+          docker:
+            dockerfile: src/payment/Dockerfile
+        - image: localhost:32000/otel-demo/recommendation
+          context: .
+          docker:
+            dockerfile: src/recommendation/Dockerfile
+        - image: localhost:32000/otel-demo/product-reviews
+          context: .
+          docker:
+            dockerfile: src/product-reviews/Dockerfile
+        - image: localhost:32000/otel-demo/load-generator
+          context: .
+          docker:
+            dockerfile: src/load-generator/Dockerfile
+        - image: localhost:32000/otel-demo/llm
+          context: .
+          docker:
+            dockerfile: src/llm/Dockerfile
+        - image: localhost:32000/otel-demo/quote
+          context: .
+          docker:
+            dockerfile: src/quote/Dockerfile
+        - image: localhost:32000/otel-demo/frontend-proxy
+          context: .
+          docker:
+            dockerfile: src/frontend-proxy/Dockerfile
+        - image: localhost:32000/otel-demo/image-provider
+          context: .
+          docker:
+            dockerfile: src/image-provider/Dockerfile
+      hooks:
+        before:
+          - command: ["sh", "-c", "docker build -t localhost:32000/otel-demo:dev-flagd-ui -f src/flagd-ui/Dockerfile . && docker push localhost:32000/otel-demo:dev-flagd-ui"]
+            os: [linux, darwin]
+    deploy:
+      helm:
+        releases:
+          - name: otel-demo
+            chartPath: ../opentelemetry-helm-charts/charts/opentelemetry-demo
+            namespace: otel-demo
+            createNamespace: true
+            valuesFiles:
+              - dev/microk8s-values.yaml
+            setValues:
+              components.accounting.enabled: "false"
+              components.fraud-detection.enabled: "false"
+              components.kafka.enabled: "false"
+            setValueTemplates:
+              components.ad.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_ad}}"
+              components.ad.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_ad}}"
+              components.cart.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_cart}}"
+              components.cart.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_cart}}"
+              components.checkout.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_checkout}}"
+              components.checkout.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_checkout}}"
+              components.currency.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_currency}}"
+              components.currency.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_currency}}"
+              components.email.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_email}}"
+              components.email.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_email}}"
+              components.frontend.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_frontend}}"
+              components.frontend.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_frontend}}"
+              components.frontend-proxy.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_frontend_proxy}}"
+              components.frontend-proxy.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_frontend_proxy}}"
+              components.image-provider.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_image_provider}}"
+              components.image-provider.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_image_provider}}"
+              components.llm.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_llm}}"
+              components.llm.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_llm}}"
+              components.load-generator.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_load_generator}}"
+              components.load-generator.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_load_generator}}"
+              components.payment.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_payment}}"
+              components.payment.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_payment}}"
+              components.product-catalog.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_product_catalog}}"
+              components.product-catalog.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_product_catalog}}"
+              components.product-reviews.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_product_reviews}}"
+              components.product-reviews.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_product_reviews}}"
+              components.quote.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_quote}}"
+              components.quote.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_quote}}"
+              components.recommendation.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_recommendation}}"
+              components.recommendation.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_recommendation}}"
+              components.shipping.imageOverride.repository: "{{.IMAGE_REPO_localhost_32000_otel_demo_shipping}}"
+              components.shipping.imageOverride.tag: "{{.IMAGE_TAG_localhost_32000_otel_demo_shipping}}"

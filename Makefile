@@ -250,3 +250,84 @@ endif
 .PHONY: build-react-native-android
 build-react-native-android:
 	docker build -f src/react-native-app/android.Dockerfile --platform=linux/amd64 --output=. src/react-native-app
+
+# ============================
+# MicroK8s / Skaffold Targets
+# ============================
+
+SKAFFOLD_NAMESPACE ?= otel-demo
+HELM_CHART_PATH ?= ../opentelemetry-helm-charts/charts/opentelemetry-demo
+
+.PHONY: k8s-setup
+k8s-setup: ## One-time MicroK8s setup: enable registry, dns, storage
+	microk8s enable registry dns hostpath-storage
+	microk8s status --wait-ready
+	@echo "MicroK8s is ready. Registry at localhost:32000"
+
+.PHONY: k8s-helm-deps
+k8s-helm-deps: ## Download Helm chart dependencies (run once)
+	helm dependency update $(HELM_CHART_PATH)
+
+.PHONY: k8s-dev
+k8s-dev: ## Start Skaffold dev loop (full stack, file watching, port-forward)
+	skaffold dev --port-forward --namespace=$(SKAFFOLD_NAMESPACE)
+
+.PHONY: k8s-dev-minimal
+k8s-dev-minimal: ## Start Skaffold dev loop (minimal set, no Kafka/accounting/fraud)
+	skaffold dev --port-forward --namespace=$(SKAFFOLD_NAMESPACE) -p minimal
+
+.PHONY: k8s-run
+k8s-run: ## Build and deploy once (no file watching)
+	skaffold run --namespace=$(SKAFFOLD_NAMESPACE)
+
+.PHONY: k8s-deploy
+k8s-deploy: ## Re-deploy with updated Helm values (no rebuild)
+	helm upgrade otel-demo $(HELM_CHART_PATH) --namespace=$(SKAFFOLD_NAMESPACE) --reuse-values -f dev/microk8s-values.yaml
+
+.PHONY: k8s-build
+k8s-build: ## Build all images and push to local registry (no deploy)
+	skaffold build
+
+.PHONY: k8s-build-one
+k8s-build-one: ## Build a single service: make k8s-build-one service=frontend
+ifdef service
+	skaffold build -b localhost:32000/otel-demo/$(service)
+else
+	@echo "Usage: make k8s-build-one service=<service-name>"
+endif
+
+.PHONY: k8s-delete
+k8s-delete: ## Tear down the Skaffold deployment
+	skaffold delete --namespace=$(SKAFFOLD_NAMESPACE)
+
+.PHONY: k8s-status
+k8s-status: ## Show pod status in the otel-demo namespace
+	microk8s kubectl get pods -n $(SKAFFOLD_NAMESPACE) -o wide
+
+.PHONY: k8s-logs
+k8s-logs: ## Tail logs for a service: make k8s-logs service=frontend
+ifdef service
+	microk8s kubectl logs -n $(SKAFFOLD_NAMESPACE) -l app.kubernetes.io/component=$(service) -f --tail=100
+else
+	@echo "Usage: make k8s-logs service=<service-name>"
+endif
+
+.PHONY: k8s-port-forward
+k8s-port-forward: ## Port-forward frontend-proxy to localhost:8080
+	microk8s kubectl port-forward -n $(SKAFFOLD_NAMESPACE) svc/otel-demo-frontend-proxy 8080:8080
+
+.PHONY: k8s-render
+k8s-render: ## Dry-run: render Helm templates with Skaffold image substitution
+	skaffold render --namespace=$(SKAFFOLD_NAMESPACE)
+
+.PHONY: k8s-registry-clean
+k8s-registry-clean: ## Remove all dev images from local registry
+	@echo "Cleaning localhost:32000/otel-demo images..."
+	@for repo in $$(curl -s http://localhost:32000/v2/_catalog | python3 -c "import sys,json; [print(r) for r in json.load(sys.stdin).get('repositories',[]) if r.startswith('otel-demo')]"); do \
+		for tag in $$(curl -s "http://localhost:32000/v2/$$repo/tags/list" | python3 -c "import sys,json; [print(t) for t in json.load(sys.stdin).get('tags',[]) or []]"); do \
+			echo "  Deleting $$repo:$$tag"; \
+			digest=$$(curl -sI -H "Accept: application/vnd.docker.distribution.manifest.v2+json" "http://localhost:32000/v2/$$repo/manifests/$$tag" | grep -i Docker-Content-Digest | awk '{print $$2}' | tr -d '\r'); \
+			curl -s -X DELETE "http://localhost:32000/v2/$$repo/manifests/$$digest" > /dev/null; \
+		done; \
+	done
+	@echo "Done. Run registry garbage collection to reclaim space: microk8s kubectl exec -n container-registry deploy/registry -- /bin/registry garbage-collect /etc/docker/registry/config.yml"
