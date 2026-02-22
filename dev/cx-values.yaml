@@ -25,6 +25,15 @@ opentelemetry-cluster-collector:
     kubernetesApiServerMetrics:
       enabled: true
       scrapeAll: false
+  config:
+    processors:
+      transform/kube-events:
+        log_statements:
+          - context: log
+            statements:
+              - keep_keys(body["object"], ["type", "eventTime", "reason", "regarding", "note", "metadata", "deprecatedFirstTimestamp", "deprecatedLastTimestamp"]) where IsMap(body)
+              - keep_keys(body["object"]["metadata"], ["creationTimestamp"]) where IsMap(body)
+              - keep_keys(body["object"]["regarding"], ["kind", "name", "namespace"]) where IsMap(body)
 opentelemetry-agent:
   presets:
     hostEntityEvents:
