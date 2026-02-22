@@ -1,0 +1,117 @@
+global:
+  domain: cx498.coralogix.com
+  clusterName: microk8s-dev
+  deploymentEnvironmentName: dev
+opentelemetry-cluster-collector:
+  ports:
+    otlp-http:
+      enabled: true
+  presets:
+    kubernetesEvents:
+      enabled: true
+    reduceResourceAttributes:
+      enabled: true
+    kubernetesResources:
+      enabled: true
+    fleetManagement:
+      enabled: true
+    resourceDetection:
+      enabled: true
+      deploymentEnvironmentName: dev
+    clusterMetrics:
+      enabled: true
+    collectorMetrics:
+      enabled: true
+    kubernetesApiServerMetrics:
+      enabled: true
+      scrapeAll: false
+opentelemetry-agent:
+  presets:
+    hostEntityEvents:
+      enabled: true
+    fleetManagement:
+      enabled: true
+    spanMetrics:
+      enabled: true
+      histogramBuckets:
+      - 1ms
+      - 4ms
+      - 10ms
+      - 20ms
+      - 50ms
+      - 100ms
+      - 200ms
+      - 500ms
+      - 1s
+      - 2s
+      - 5s
+      transformStatements: []
+    headSampling:
+      enabled: true
+      percentage: 10.0
+    profilesCollection:
+      enabled: true
+    resourceDetection:
+      enabled: true
+      deploymentEnvironmentName: dev
+    transactions:
+      enabled: true
+      waitDuration: '30'
+    logsCollection:
+      enabled: true
+      multilineConfigs:
+      - namespaceName:
+          value: kube-system
+        podName:
+          value: app-a.*
+          useRegex: true
+        containerName:
+          value: http
+        firstEntryRegex: ^[^\s].*
+      reduceLogAttributes:
+        enabled: true
+    kubeletMetrics:
+      enabled: true
+    collectorMetrics:
+      enabled: true
+    statsdReceiver:
+      enabled: true
+    hostMetrics:
+      enabled: true
+      process:
+        enabled: true
+    kubernetesExtraMetrics:
+      enabled: true
+      scrapeAll: false
+      perNode: true
+    reduceResourceAttributes:
+      enabled: true
+    coralogixExporter:
+      enabled: true
+      privateKey: ${env:CORALOGIX_PRIVATE_KEY}
+      pipelines:
+      - logs
+      - metrics
+      - traces
+      - profiles
+  command:
+    extraArgs:
+    - --feature-gates=service.profilesSupport
+  targetAllocator:
+    enabled: false
+coralogix-ebpf-profiler:
+  enabled: true
+  profiling:
+    profiling_otel_agent:
+      samples_per_second: 20
+opentelemetry-ebpf-instrumentation:
+  enabled: true
+coralogix-operator:
+  enabled: true
+  secret:
+    create: false
+    secretKeyReference:
+      name: coralogix-keys
+      key: TEAM_KEY
+  coralogixOperator:
+    domain: cx498.coralogix.com
