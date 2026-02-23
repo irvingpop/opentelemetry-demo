@@ -1,3 +1,4 @@
+# helm upgrade otel-coralogix-integration coralogix/otel-integration --namespace default --reuse-values -f dev/cx-values.yaml
 global:
   domain: cx498.coralogix.com
   clusterName: microk8s-dev
@@ -31,9 +32,53 @@ opentelemetry-cluster-collector:
         log_statements:
           - context: log
             statements:
-              - keep_keys(body["object"], ["type", "eventTime", "reason", "regarding", "note", "metadata", "deprecatedFirstTimestamp", "deprecatedLastTimestamp"]) where IsMap(body)
-              - keep_keys(body["object"]["metadata"], ["creationTimestamp"]) where IsMap(body)
-              - keep_keys(body["object"]["regarding"], ["kind", "name", "namespace"]) where IsMap(body)
+              - keep_keys(body["object"], ["type", "eventTime", "reason", "regarding", "note", "metadata", "deprecatedFirstTimestamp", "deprecatedLastTimestamp"]) where IsMap(body) and IsMap(body["object"])
+              - keep_keys(body["object"]["metadata"], ["creationTimestamp"]) where IsMap(body) and IsMap(body["object"])
+              - keep_keys(body["object"]["regarding"], ["kind", "name", "namespace"]) where IsMap(body) and IsMap(body["object"])
+      # Synthetic geoIP: pseudo-random but deterministic IP derived from IDs.
+      # We decimalize the span ID string and format 8 digits into 1xx.1xx.1xx.1xx
+      # so all octets vary and none have leading zeros.
+      transform/synthetic-ip:
+        log_statements:
+          - context: log
+            statements:
+              - set(attributes["synthetic_ip"], "23.0.0.1")
+              - set(attributes["synthetic_ip"], String(span_id))
+              - replace_pattern(attributes["synthetic_ip"], "[^0-9]", "0")
+              - replace_pattern(attributes["synthetic_ip"], "^(.{2})(.{2})(.{2})(.{2}).*$", "1$1.1$2.1$3.1$4")
+        trace_statements:
+          - context: span
+            statements:
+              - set(attributes["synthetic_ip"], "23.0.0.1")
+              - set(attributes["synthetic_ip"], String(span_id))
+              - replace_pattern(attributes["synthetic_ip"], "[^0-9]", "0")
+              - replace_pattern(attributes["synthetic_ip"], "^(.{2})(.{2})(.{2})(.{2}).*$", "1$1.1$2.1$3.1$4")
+    service:
+      pipelines:
+        logs:
+          processors:
+            - memory_limiter
+            - resource/metadata
+            - resource/kube-events
+            - resourcedetection/region
+            - resourcedetection/env
+            - k8sattributes
+            - transform/k8s_attributes
+            - transform/kube-events
+            - transform/reduce
+            - transform/synthetic-ip
+            - batch
+        traces:
+          processors:
+            - memory_limiter
+            - resource/metadata
+            - resourcedetection/region
+            - resourcedetection/env
+            - k8sattributes
+            - transform/k8s_attributes
+            - transform/reduce
+            - transform/synthetic-ip
+            - batch
 opentelemetry-agent:
   presets:
     hostEntityEvents:
